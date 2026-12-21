@@ -20,7 +20,7 @@ The main Xcode project contains the battery and temperature checks from Cursor c
 ## Using Vibe
 
 - Join Wi-Fi or a hotspot first. VibeMode tries to maintain Wi-Fi power if it was already on. Connectivity and job progress are not guaranteed.
-- Review the quit list. Apps outside the allowlist can receive a normal Quit request and may display a save dialog. Finder, protected system processes and apps directly listening on local TCP ports are excluded. Add your editor or terminal explicitly if a child process runs the server. An incomplete port scan leaves all apps open.
+- Review the quit list. Only regular applications outside the allowlist can receive a normal Quit request and may display a save dialog. Accessory apps (including menu bar helpers), Finder, protected system processes and apps directly listening on local TCP ports are excluded. Add your editor or terminal explicitly if a child process runs the server. An incomplete port scan leaves all apps open.
 - The default allowlist includes ChatGPT/Codex, Claude, Cursor, Grok Bot, Gemini, Perplexity, Terminal, iTerm2, Warp and Ghostty. Use Settings → Allowlist to edit it. Removed defaults stay removed after migration.
 - Vibe refuses to start at or below your battery limit while unplugged (15% by default) or under critical thermal pressure. During a session either condition triggers a return to Normal. The battery slider takes effect immediately.
 - Keep the Mac on a stable, ventilated surface. Avoid running it inside a closed bag. macOS and hardware protections can still sleep or throttle it. See [Apple's temperature guidance](https://support.apple.com/en-ie/102336).

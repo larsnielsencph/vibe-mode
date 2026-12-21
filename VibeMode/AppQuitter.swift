@@ -86,15 +86,18 @@ enum AppQuitter {
         return sent
     }
 
-    static func isUserFacing(_ app: NSRunningApplication) -> Bool {
-        if app.processIdentifier == ProcessInfo.processInfo.processIdentifier { return true }
-        if app.activationPolicy == .prohibited { return false }
-        guard let path = app.bundleURL?.resolvingSymlinksInPath().path else { return false }
+    private static func isUserFacing(_ app: NSRunningApplication) -> Bool {
+        isUserFacing(policy: app.activationPolicy, bundleURL: app.bundleURL, bundleID: app.bundleIdentifier)
+    }
+
+    // Apply the same restriction when proposing apps and immediately before Quit.
+    static func isUserFacing(policy: NSApplication.ActivationPolicy, bundleURL: URL?, bundleID: String?) -> Bool {
+        guard policy == .regular, let path = bundleURL?.resolvingSymlinksInPath().path else { return false }
         if path.hasPrefix("/System/Library") { return false }
         if path.hasPrefix("/Library/Apple") { return false }
         if path.hasPrefix("/usr/") { return false }
         if path.contains(".appex/") || path.hasSuffix(".appex") { return false }
-        if app.bundleIdentifier == "com.apple.loginwindow" { return false }
+        if bundleID == "com.apple.loginwindow" { return false }
         return true
     }
 

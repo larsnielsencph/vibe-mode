@@ -22,12 +22,14 @@ class PowerHelperTests(unittest.TestCase):
         # Never execute the installer, sudo or the real power utility.
         fake = """mock_power() {
             if [ "$1" = -g ]; then
+                [ ! -e unreadable ] || return 5
                 printf 'SleepDisabled %s\\n' "$(cat flag)"
             else
                 [ "$1" = -a ] && [ "$2" = disablesleep ] || exit 2
                 [ -d active ] || exit 3
                 [ ! -e denied ] || exit 4
                 if [ ! -e ignore ]; then printf '%s' "$3" >flag; fi
+                if [ -e lose_readback ]; then touch unreadable; fi
             fi
         }
         """
@@ -60,6 +62,30 @@ class PowerHelperTests(unittest.TestCase):
         self.toggle("1", success=False)
         self.toggle("0")
         self.assertEqual(self.flag.read_text(), "1")
+        self.assertFalse(self.marker.exists())
+
+    def test_interrupted_after_write_then_boot_recovery(self):
+        # A separate helper process handles each step, including the boot retry.
+        fault = self.root / "lose_readback"
+        fault.touch()
+        self.toggle("1", success=False)
+        self.assertEqual(self.flag.read_text(), "1")
+        self.assertTrue(self.marker.is_dir())
+        self.toggle("0", success=False)
+        self.assertEqual(self.flag.read_text(), "0")
+        self.assertTrue(self.marker.is_dir())
+        fault.unlink()
+        (self.root / "unreadable").unlink()
+        self.toggle("0")
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.flag.read_text(), "0")
+
+    def test_pending_marker_prevents_another_activation(self):
+        self.marker.mkdir()
+        self.toggle("1", success=False)
+        self.assertEqual(self.flag.read_text(), "0")
+        self.assertTrue(self.marker.is_dir())
+        self.toggle("0")
         self.assertFalse(self.marker.exists())
 
     def test_failed_activation_and_recovery(self):

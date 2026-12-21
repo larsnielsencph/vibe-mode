@@ -26,7 +26,7 @@ Den første kommando tester koden uden at starte appen. Den anden bygger appen, 
 
 1. Opret forbindelse til Wi-Fi eller iPhone-hotspot. VibeMode kan holde Wi-Fi tændt, hvis det er tændt fra starten. En åben forbindelse garanterer ikke, at opgaven kører videre.
 2. Tilføj de programmer, du vil beholde, under **Settings → Allowlist**. Husk også editoren eller terminalen, hvis den har startet en server i en underproces.
-3. Vælg **Vibe mode** og gennemgå listen. Appen beder programmerne om at afslutte normalt. De kan bede dig om at gemme. Hvis listen over åbne porte er usikker, lader appen alle programmer være åbne.
+3. Vælg **Vibe mode**. Hvis du har slået bekræftelse til, kan du gennemgå listen, før VibeMode beder almindelige programmer om at afslutte. De kan bede dig om at gemme. VibeMode springer hjælpeprocesser med macOS-status `accessory` over. Hvis listen over åbne porte er usikker, lader appen alle programmer være åbne.
 4. Hvis du mangler den nye hjælper, kan du vælge mellem de to muligheder nedenfor. Annullering af godkendelsen stopper skiftet.
 
 **Temporary only** bruger en udokumenteret funktion i macOS til at holde computeren vågen med lukket låg. Funktionen kan ændre sig efter en macOS-opdatering. Denne mulighed installerer ingen varige rettigheder.

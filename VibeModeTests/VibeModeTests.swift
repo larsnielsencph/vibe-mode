@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 
 final class VibeModeTests: XCTestCase {
@@ -145,6 +146,18 @@ final class SleepTests: XCTestCase {
 }
 
 final class AppSafetyTests: XCTestCase {
+    func testOnlyRegularAppsCanReceiveQuitRequests() {
+        let url = URL(fileURLWithPath: "/Applications/Example.app")
+        for policy in [NSApplication.ActivationPolicy.accessory, .prohibited] {
+            XCTAssertFalse(AppQuitter.isUserFacing(policy: policy, bundleURL: url, bundleID: "test.example"))
+        }
+        XCTAssertTrue(AppQuitter.isUserFacing(policy: .regular, bundleURL: url, bundleID: "test.example"))
+        XCTAssertFalse(AppQuitter.isUserFacing(policy: .regular, bundleURL: nil, bundleID: "test.example"))
+        XCTAssertFalse(AppQuitter.isUserFacing(policy: .regular, bundleURL: url, bundleID: "com.apple.loginwindow"))
+        let system = URL(fileURLWithPath: "/System/Library/CoreServices/Example.app")
+        XCTAssertFalse(AppQuitter.isUserFacing(policy: .regular, bundleURL: system, bundleID: nil))
+    }
+
     func testBatteryFloorIncludesBoundaryOnlyWhenUnplugged() {
         XCTAssertNotNil(VibeEntryRefusal.check(percent: 15, onAC: false, heat: .nominal, floor: 15))
         XCTAssertNotNil(VibeEntryRefusal.check(percent: 10, onAC: false, heat: .fair, floor: 15))
@@ -220,6 +233,43 @@ final class AppSafetyTests: XCTestCase {
 }
 
 final class RecoveryTests: XCTestCase {
+    @MainActor
+    func testQuitDuringTransitionWaitsThenRestoresOnlyOnce() throws {
+        let power = FakePower()
+        var session = power.session()
+        XCTAssertEqual(try session.begin(useHelper: true), .persistent)
+        let model = AppModel(settings: .default, keepAwake: KeepAwake(session: session),
+                             save: { _ in XCTFail() }, notify: { _, _ in XCTFail() })
+        model.isVibeMode = true
+        model.isBusy = true
+        XCTAssertFalse(model.prepareToQuit())
+        XCTAssertTrue(model.isVibeMode)
+        XCTAssertEqual(power.writes, [true])
+        model.isBusy = false
+        XCTAssertTrue(model.prepareToQuit())
+        XCTAssertFalse(model.isVibeMode)
+        XCTAssertTrue(model.prepareToQuit())
+        XCTAssertEqual(power.writes, [true, false])
+    }
+
+    @MainActor
+    func testQuitRetriesVerificationWithoutResettingTwice() throws {
+        let power = FakePower()
+        var session = power.session()
+        _ = try session.begin(useHelper: true)
+        let model = AppModel(settings: .default, keepAwake: KeepAwake(session: session),
+                             save: { _ in XCTFail() }, notify: { _, _ in })
+        model.isVibeMode = true
+        power.unreadableAfterWrite = true
+        XCTAssertFalse(model.prepareToQuit())
+        XCTAssertTrue(model.recoveryPending)
+        XCTAssertFalse(model.prepareToQuit())
+        power.flag = false
+        XCTAssertTrue(model.prepareToQuit())
+        XCTAssertFalse(model.recoveryPending)
+        XCTAssertEqual(power.writes, [true, false])
+    }
+
     @MainActor
     func testFailedRecoveryNeverReportsNormalUntilRetry() {
         let power = FakePower()
