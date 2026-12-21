@@ -12,6 +12,15 @@ final class SafetyMonitor: ObservableObject {
     @Published private(set) var thermalState: ProcessInfo.ThermalState = .nominal
     @Published var lastEvent: String?
 
+    private let battery: () -> BatteryInfo
+    private let thermal: () -> ProcessInfo.ThermalState
+
+    init(battery: @escaping () -> BatteryInfo = BatteryInfo.current,
+         thermal: @escaping () -> ProcessInfo.ThermalState = { ProcessInfo.processInfo.thermalState }) {
+        self.battery = battery
+        self.thermal = thermal
+    }
+
     private var timer: Timer?
     private var thermalObserver: NSObjectProtocol?
     private var onBatteryBelow: ((Int) -> Void)?
@@ -59,15 +68,20 @@ final class SafetyMonitor: ObservableObject {
         onCriticalHeat = nil
     }
 
+    func updateThreshold(_ value: Int) {
+        threshold = value
+        poll()
+    }
+
     func poll() {
-        let snapshot = BatteryInfo.current()
+        let snapshot = battery()
         batteryPercent = snapshot.percent
         isOnAC = snapshot.isOnAC
-        thermalState = ProcessInfo.processInfo.thermalState
+        thermalState = thermal()
 
         if let percent = snapshot.percent, !snapshot.isOnAC, percent <= threshold, !didFireBattery {
             didFireBattery = true
-            lastEvent = "Battery \(percent)% — reverting to Normal."
+            lastEvent = "Battery \(percent)%. Returning to Normal."
             onBatteryBelow?(percent)
         }
         if thermalState == .critical, !didFireHeat {
@@ -98,6 +112,7 @@ struct BatteryInfo {
             guard let desc = IOPSGetPowerSourceDescription(blob, cfSource)?.takeUnretainedValue() as? [String: Any] else {
                 continue
             }
+            guard desc[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
             if let capacity = desc[kIOPSCurrentCapacityKey] as? Int,
                let max = desc[kIOPSMaxCapacityKey] as? Int,
                max > 0 {

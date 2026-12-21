@@ -1,61 +1,49 @@
 #!/bin/sh
-# Build VibeMode and put it in /Applications. Requires Xcode.
-# Usage (from the repo root): ./scripts/install-local.sh
-set -euo pipefail
-
+# Usage from the project root: ./scripts/install-local.sh
+set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-DEST="/Applications/VibeMode.app"
+DEST=/Applications/VibeMode.app
+DATA="$ROOT/build/Install"
 
-if ! command -v xcodebuild >/dev/null 2>&1; then
-  echo "Xcode mangler. Installer Xcode fra App Store, åbn det én gang, og kør dette script igen."
+check_idle() {
+  if /usr/bin/pgrep -x VibeMode >/dev/null; then
+    echo "Vælg Normal i den kørende VibeMode, kontrollér dvale, og afslut appen før opdateringen." >&2
+    exit 1
+  elif [ "$?" -ne 1 ]; then
+    echo "Kunne ikke kontrollere om VibeMode kører." >&2
+    exit 1
+  fi
+  if [ -e /private/var/db/dk.lars.vibemode.active ]; then
+    echo "Start den installerede VibeMode og gendan dvale før opdateringen." >&2
+    exit 1
+  fi
+}
+
+check_idle
+xcodebuild -project VibeMode.xcodeproj -scheme VibeMode -configuration Release \
+  -destination 'platform=macOS,arch=arm64' -derivedDataPath "$DATA" -quiet build
+APP="$DATA/Build/Products/Release/VibeMode.app"
+codesign --verify --strict "$APP"
+test "$(lipo -archs "$APP/Contents/MacOS/VibeMode")" = arm64
+
+# Keep the old bundle until the new copy is ready on the destination volume.
+stage=$(mktemp -d /Applications/.vibemode.XXXXXXXX)
+ditto "$APP" "$stage/VibeMode.app"
+codesign --verify --strict "$stage/VibeMode.app"
+check_idle
+if [ -e "$DEST" ]; then
+  test "$(plutil -extract CFBundleIdentifier raw "$DEST/Contents/Info.plist")" = dk.lars.vibemode
+  mv "$DEST" "$stage/previous.app"
+fi
+if ! mv "$stage/VibeMode.app" "$DEST"; then
+  if [ -d "$stage/previous.app" ]; then mv "$stage/previous.app" "$DEST"; fi
   exit 1
 fi
-
-echo "Bygger VibeMode…"
-if ! xcodebuild \
-  -project "$ROOT/VibeMode.xcodeproj" \
-  -scheme VibeMode \
-  -configuration Release \
-  -destination 'platform=macOS,arch=arm64' \
-  build \
-  CODE_SIGN_IDENTITY="-" \
-  CODE_SIGNING_REQUIRED=NO \
-  -quiet
-then
-  echo "Build fejlede. Kører igen med fuld log:"
-  xcodebuild \
-    -project "$ROOT/VibeMode.xcodeproj" \
-    -scheme VibeMode \
-    -configuration Release \
-    -destination 'platform=macOS,arch=arm64' \
-    build \
-    CODE_SIGN_IDENTITY="-" \
-    CODE_SIGNING_REQUIRED=NO
-  exit 1
+if [ -d "$stage/previous.app" ]; then
+  echo "Den forrige version ligger i $stage/previous.app"
+else
+  rmdir "$stage"
 fi
-
-APP_DIR="$(
-  xcodebuild \
-    -project "$ROOT/VibeMode.xcodeproj" \
-    -scheme VibeMode \
-    -configuration Release \
-    -destination 'platform=macOS,arch=arm64' \
-    -showBuildSettings 2>/dev/null \
-    | awk -F' = ' '/CONFIGURATION_BUILD_DIR/ { print $2; exit }'
-)"
-APP="${APP_DIR}/VibeMode.app"
-
-if [ ! -d "$APP" ]; then
-  echo "Kunne ikke finde den byggede app. Åbn VibeMode.xcodeproj i Xcode og vælg Product → Build."
-  exit 1
-fi
-
-pkill -x VibeMode >/dev/null 2>&1 || true
-rm -rf "$DEST"
-ditto "$APP" "$DEST"
-xattr -dr com.apple.quarantine "$DEST" >/dev/null 2>&1 || true
 open "$DEST"
-
-echo "Klar: $DEST"
-echo "Kig i menulinjen efter VibeMode (måne eller lyn). Der er intet Dock-ikon."
+echo "VibeMode er klar i menulinjen."

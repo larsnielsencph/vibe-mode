@@ -18,15 +18,15 @@ struct MenuBarView: View {
         } label: {
             Text(model.isVibeMode ? "✓  Vibe mode" : "     Vibe mode")
         }
-        .disabled(model.isBusy || model.isVibeMode)
+        .disabled(model.isBusy || model.isVibeMode || model.recoveryPending)
         .keyboardShortcut("v")
 
         Button {
             model.selectNormal()
         } label: {
-            Text(model.isVibeMode ? "     Normal mode" : "✓  Normal mode")
+            Text(model.recoveryPending ? "Retry sleep restoration" : model.isVibeMode ? "     Normal mode" : "✓  Normal mode")
         }
-        .disabled(model.isBusy || !model.isVibeMode)
+        .disabled(model.isBusy || (!model.isVibeMode && !model.recoveryPending))
         .keyboardShortcut("n")
 
         if model.isBusy {
@@ -39,7 +39,7 @@ struct MenuBarView: View {
 
         if model.isVibeMode, model.settings.warnAboutHeat,
            model.safety.thermalState == .serious || model.safety.thermalState == .critical {
-            Text("Heat: \(model.thermalText). Open the bag or switch to Normal.")
+            Text("Heat: \(model.thermalText). Ensure good ventilation or switch to Normal.")
         }
 
         Divider()
@@ -69,7 +69,6 @@ struct MenuBarView: View {
         Divider()
 
         Button("Quit VibeMode") {
-            model.emergencyRestoreToNormal()
             NSApp.terminate(nil)
         }
         .keyboardShortcut("q")

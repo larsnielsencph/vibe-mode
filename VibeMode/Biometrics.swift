@@ -19,17 +19,17 @@ enum Biometrics {
     }
 
     /// Confirms the user with the Mac's enrolled fingerprint (or other biometrics).
-    /// Returns `true` when the setting is off or no biometrics are enrolled.
+    /// If biometrics are unavailable, require explicit local device authentication.
     @MainActor
     static func confirmSwitch(enabled: Bool, reason: String) async -> Bool {
-        guard enabled, isAvailable else { return true }
+        guard enabled else { return true }
         let context = LAContext()
         context.localizedCancelTitle = "Cancel"
         context.localizedFallbackTitle = ""
         NSApp.activate(ignoringOtherApps: true)
         do {
             return try await context.evaluatePolicy(
-                .deviceOwnerAuthenticationWithBiometrics,
+                isAvailable ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication,
                 localizedReason: reason
             )
         } catch {

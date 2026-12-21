@@ -27,6 +27,22 @@
 		VBMD100000000000000010 /* UserNotifications.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000010 /* UserNotifications.framework */; };
 		VBMD100000000000000014 /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000014 /* SystemConfiguration.framework */; };
 		VBMD100000000000000015 /* LocalAuthentication.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000015 /* LocalAuthentication.framework */; };
+		AA110000000000000000000A /* SleepSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000000; };
+		AA110000000000000000000C /* install-passwordless-pmset.sh in Resources */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000002; };
+		AA1100000000000000000064 /* AppModel.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000002; };
+		AA1100000000000000000065 /* MenuBarView.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000003; };
+		AA1100000000000000000066 /* SettingsView.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000004; };
+		AA1100000000000000000067 /* SettingsStore.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000005; };
+		AA1100000000000000000068 /* Allowlist.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000006; };
+		AA1100000000000000000069 /* AppQuitter.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000007; };
+		AA110000000000000000006A /* ListeningPorts.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000008; };
+		AA110000000000000000006B /* KeepAwake.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000009; };
+		AA110000000000000000006C /* Privilege.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD00000000000000000A; };
+		AA110000000000000000006D /* Safety.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD00000000000000000B; };
+		AA110000000000000000006E /* NetworkReadiness.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000013; };
+		AA110000000000000000006F /* Biometrics.swift in Tests */ = {isa = PBXBuildFile; fileRef = VBMD000000000000000016; };
+		AA1100000000000000000070 /* SleepSession.swift in Tests */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000000; };
+		AA1100000000000000000071 /* VibeModeTests.swift in Tests */ = {isa = PBXBuildFile; fileRef = AA1100000000000000000001; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -53,6 +69,10 @@
 		VBMD000000000000000011 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		VBMD000000000000000012 /* VibeMode.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VibeMode.entitlements; sourceTree = "<group>"; };
 		VBMD200000000000000001 /* VibeMode.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VibeMode.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AA1100000000000000000000 /* SleepSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SleepSession.swift"; sourceTree = "<group>"; };
+		AA1100000000000000000001 /* VibeModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "VibeModeTests/VibeModeTests.swift"; sourceTree = "<group>"; };
+		AA1100000000000000000002 /* install-passwordless-pmset.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "scripts/install-passwordless-pmset.sh"; sourceTree = "<group>"; };
+		AA1100000000000000000015 /* VibeModeTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = VibeModeTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -76,6 +96,8 @@
 			isa = PBXGroup;
 			children = (
 				VBMD400000000000000002 /* VibeMode */,
+				AA1100000000000000000001 /* VibeModeTests.swift */,
+				AA1100000000000000000002 /* install-passwordless-pmset.sh */,
 				VBMD400000000000000003 /* Frameworks */,
 				VBMD400000000000000004 /* Products */,
 			);
@@ -92,6 +114,7 @@
 				VBMD000000000000000006 /* Allowlist.swift */,
 				VBMD000000000000000007 /* AppQuitter.swift */,
 				VBMD000000000000000008 /* ListeningPorts.swift */,
+				AA1100000000000000000000 /* SleepSession.swift */,
 				VBMD000000000000000009 /* KeepAwake.swift */,
 				VBMD00000000000000000A /* Privilege.swift */,
 				VBMD00000000000000000B /* Safety.swift */,
@@ -120,6 +143,7 @@
 		VBMD400000000000000004 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				AA1100000000000000000015 /* VibeModeTests.xctest */,
 				VBMD200000000000000001 /* VibeMode.app */,
 			);
 			name = Products;
@@ -144,6 +168,17 @@
 			productName = VibeMode;
 			productReference = VBMD200000000000000001 /* VibeMode.app */;
 			productType = "com.apple.product-type.application";
+		};
+		AA1100000000000000000016 /* VibeModeTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AA1100000000000000000017;
+			buildPhases = (AA1100000000000000000014,);
+			buildRules = ();
+			dependencies = ();
+			name = VibeModeTests;
+			productName = VibeModeTests;
+			productReference = AA1100000000000000000015;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 /* End PBXNativeTarget section */
 
@@ -174,6 +209,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				AA1100000000000000000016 /* VibeModeTests */,
 				VBMD500000000000000001 /* VibeMode */,
 			);
 		};
@@ -184,6 +220,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA110000000000000000000C /* install-passwordless-pmset.sh in Resources */,
 				VBMD10000000000000000C /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -203,11 +240,33 @@
 				VBMD100000000000000006 /* Allowlist.swift in Sources */,
 				VBMD100000000000000007 /* AppQuitter.swift in Sources */,
 				VBMD100000000000000008 /* ListeningPorts.swift in Sources */,
+				AA110000000000000000000A /* SleepSession.swift in Sources */,
 				VBMD100000000000000009 /* KeepAwake.swift in Sources */,
 				VBMD10000000000000000A /* Privilege.swift in Sources */,
 				VBMD10000000000000000B /* Safety.swift in Sources */,
 				VBMD100000000000000013 /* NetworkReadiness.swift in Sources */,
 				VBMD100000000000000016 /* Biometrics.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AA1100000000000000000014 /* Tests */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA1100000000000000000064 /* AppModel.swift in Tests */,
+				AA1100000000000000000065 /* MenuBarView.swift in Tests */,
+				AA1100000000000000000066 /* SettingsView.swift in Tests */,
+				AA1100000000000000000067 /* SettingsStore.swift in Tests */,
+				AA1100000000000000000068 /* Allowlist.swift in Tests */,
+				AA1100000000000000000069 /* AppQuitter.swift in Tests */,
+				AA110000000000000000006A /* ListeningPorts.swift in Tests */,
+				AA110000000000000000006B /* KeepAwake.swift in Tests */,
+				AA110000000000000000006C /* Privilege.swift in Tests */,
+				AA110000000000000000006D /* Safety.swift in Tests */,
+				AA110000000000000000006E /* NetworkReadiness.swift in Tests */,
+				AA110000000000000000006F /* Biometrics.swift in Tests */,
+				AA1100000000000000000070 /* SleepSession.swift in Tests */,
+				AA1100000000000000000071 /* VibeModeTests.swift in Tests */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -251,7 +310,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = 94A255B3FY;
+				ARCHS = arm64;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -278,7 +337,7 @@
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -319,7 +378,7 @@
 				COPY_PHASE_STRIP = NO;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = 94A255B3FY;
+				ARCHS = arm64;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
@@ -338,7 +397,7 @@
 				SDKROOT = macosx;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
-				SWIFT_VERSION = 5.0;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Release;
 		};
@@ -348,10 +407,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = VibeMode/VibeMode.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -367,7 +426,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dk.lars.vibemode;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -375,8 +434,8 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_STRICT_CONCURRENCY = targeted;
-				SWIFT_VERSION = 5.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
 			};
 			name = Debug;
 		};
@@ -386,10 +445,10 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = VibeMode/VibeMode.entitlements;
-				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_IDENTITY = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEAD_CODE_STRIPPING = YES;
 				ENABLE_APP_SANDBOX = NO;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -405,7 +464,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 14.0;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = dk.lars.vibemode;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -413,8 +472,30 @@
 				SUPPORTED_PLATFORMS = macosx;
 				SUPPORTS_MACCATALYST = NO;
 				SWIFT_EMIT_LOC_STRINGS = YES;
-				SWIFT_STRICT_CONCURRENCY = targeted;
-				SWIFT_VERSION = 5.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		AA1100000000000000000018 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dk.lars.vibemode.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_STRICT_CONCURRENCY = complete;
+			};
+			name = Debug;
+		};
+		AA1100000000000000000019 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dk.lars.vibemode.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_STRICT_CONCURRENCY = complete;
 			};
 			name = Release;
 		};
@@ -436,6 +517,12 @@
 				VBMD600000000000000003 /* Debug */,
 				VBMD600000000000000004 /* Release */,
 			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AA1100000000000000000017 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AA1100000000000000000018, AA1100000000000000000019,);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};

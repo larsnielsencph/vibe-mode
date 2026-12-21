@@ -15,20 +15,19 @@ struct ListeningProcess: Equatable, Identifiable {
 }
 
 enum ListeningPorts {
-    static func current() -> [ListeningProcess] {
-        let fields = ProcessRunner.run(
-            "/usr/sbin/lsof",
-            ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"]
-        )
-        let parsedFields = parseLsofFields(fields.stdout)
-        if !parsedFields.isEmpty {
-            return parsedFields
-        }
-        let text = ProcessRunner.run(
-            "/usr/sbin/lsof",
-            ["-nP", "-iTCP", "-sTCP:LISTEN"]
-        )
-        return parseLsof(text.stdout)
+    static func current() async -> [ListeningProcess]? {
+        await Task.detached(priority: .userInitiated) {
+            checkedListeners(ProcessRunner.run(
+                "/usr/sbin/lsof", ["-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pcn"]
+            ))
+        }.value
+    }
+
+    /// Missing, partial or malformed output must never authorize quitting apps.
+    static func checkedListeners(_ result: ProcessResult) -> [ListeningProcess]? {
+        guard result.exitCode == 0, result.stderr.isEmpty, result.stdout.hasSuffix("\n") else { return nil }
+        let rows = parseLsofFields(result.stdout)
+        return rows.isEmpty ? nil : rows
     }
 
     /// `lsof -F pcn` records: `p<pid>`, `c<command>`, `n<host:port>`.
@@ -36,47 +35,35 @@ enum ListeningPorts {
         var pid: Int32?
         var command: String?
         var results: [ListeningProcess] = []
+        var needsAddress = false
+        var pendingFile = false
         for line in output.split(whereSeparator: \.isNewline).map(String.init) {
             guard let flag = line.first else { continue }
             let rest = String(line.dropFirst())
             switch flag {
             case "p":
-                pid = Int32(rest)
+                guard !needsAddress, let value = Int32(rest), value > 0 else { return [] }
+                needsAddress = true
+                pid = value
                 command = nil
             case "c":
+                guard !rest.isEmpty, pid != nil, command == nil else { return [] }
                 command = rest
+            case "f":
+                // macOS may emit the file descriptor even when only p,c,n are requested.
+                guard command != nil, !pendingFile, !rest.isEmpty else { return [] }
+                pendingFile = true
+                needsAddress = true
             case "n":
-                if let pid, let command {
-                    results.append(make(pid: pid, command: command, address: rest))
-                }
-            default:
-                break
+                guard let pid, let command, rest.contains(":"),
+                      let port = rest.split(separator: ":").last, UInt16(port) != nil else { return [] }
+                needsAddress = false
+                pendingFile = false
+                results.append(make(pid: pid, command: command, address: rest))
+            default: return []
             }
         }
-        return unique(results)
-    }
-
-    /// Parse default `lsof` text. Kept as a pure function so allowlist logic
-    /// can be checked without IOKit.
-    static func parseLsof(_ output: String) -> [ListeningProcess] {
-        let lines = output.split(whereSeparator: \.isNewline)
-        var results: [ListeningProcess] = []
-        for line in lines {
-            let raw = String(line)
-            if raw.hasPrefix("COMMAND") { continue }
-            guard raw.contains("(LISTEN)") else { continue }
-            let withoutListen = raw.replacingOccurrences(of: " (LISTEN)", with: "")
-            let cols = withoutListen.split(whereSeparator: \.isWhitespace).map(String.init)
-            guard cols.count >= 9, let pid = Int32(cols[1]) else { continue }
-            let command = cols[0]
-            let address = cols.last ?? ""
-            results.append(make(pid: pid, command: command, address: address))
-        }
-        return unique(results)
-    }
-
-    static func parseSleepDisabled(_ text: String) -> Bool? {
-        PowerSnapshot.parseSleepDisabled(text)
+        return needsAddress ? [] : unique(results)
     }
 
     private static func make(pid: Int32, command: String, address: String) -> ListeningProcess {
@@ -108,23 +95,46 @@ enum ProcessRunner {
         process.standardError = err
         process.standardInput = FileHandle.nullDevice
 
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
         do {
             try process.run()
         } catch {
             return ProcessResult(exitCode: -1, stdout: "", stderr: error.localizedDescription)
         }
 
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        // Both pipes must drain while the child is running, even if one fills first.
+        let stdout = PipeReader(out.fileHandleForReading)
+        let stderr = PipeReader(err.fileHandleForReading)
+        guard finished.wait(timeout: .now() + timeout) == .success else {
+            if process.isRunning { process.terminate() }
+            return ProcessResult(exitCode: -1, stdout: "", stderr: "Command timed out")
         }
-        if process.isRunning {
-            process.terminate()
+        guard let output = stdout.value(), let errors = stderr.value() else {
+            return ProcessResult(exitCode: -1, stdout: "", stderr: "Could not read command output")
         }
-        process.waitUntilExit()
+        return ProcessResult(exitCode: process.terminationStatus, stdout: output, stderr: errors)
+    }
 
-        let stdout = String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        let stderr = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        return ProcessResult(exitCode: process.terminationStatus, stdout: stdout, stderr: stderr)
+    // One writer. wait() synchronizes the only read with the completed write.
+    private final class PipeReader: @unchecked Sendable {
+        private let done = DispatchSemaphore(value: 0)
+        private var text: String?
+
+        init(_ file: FileHandle) {
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { self.done.signal() }
+                do {
+                    let bytes = try file.readToEnd() ?? Data()
+                    self.text = String(data: bytes, encoding: .utf8)
+                } catch {
+                    self.text = nil
+                }
+            }
+        }
+
+        func value() -> String? {
+            done.wait(timeout: .now() + 2) == .success ? text : nil
+        }
     }
 }

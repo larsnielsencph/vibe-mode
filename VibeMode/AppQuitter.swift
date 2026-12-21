@@ -63,6 +63,10 @@ enum AppQuitter {
         .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
+    static func stillApproved(_ original: [RunningAppInfo], current: [RunningAppInfo]) -> [RunningAppInfo] {
+        current.filter { app in app.reasonKept == nil && original.contains(app) }
+    }
+
     /// Graceful quit only (`terminate()` sends the same Apple Event as Cmd-Q).
     /// Never `forceTerminate()`, never `kill`, never touch prohibited/system processes.
     @discardableResult
@@ -73,7 +77,8 @@ enum AppQuitter {
             if target.pid == us { continue }
             if target.reasonKept != nil { continue }
             guard let app = NSRunningApplication(processIdentifier: target.pid) else { continue }
-            if !isUserFacing(app) { continue }
+            guard isUserFacing(app), app.bundleIdentifier == target.bundleID,
+                  app.bundleURL == target.bundleURL else { continue }
             if app.terminate() {
                 sent.append(target.name)
             }

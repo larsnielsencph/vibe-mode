@@ -7,29 +7,34 @@ struct SettingsStore: Codable, Equatable {
     var batteryThresholdPercent: Int
     var askBeforeQuitting: Bool
     var warnAboutHeat: Bool
-    var autoRevertOnCriticalHeat: Bool
     var sudoersInstalled: Bool
     var lastEnabledSleepDisabled: Bool
 
-    /// True while the user last asked for Vibe. Used on launch to restore Normal
-    /// if the previous session crashed before it could clean up.
+    /// Legacy 1.0 recovery hint. The 1.1 helper maintains its own marker.
     var vibeSessionDirty: Bool
 
     /// Missing in older settings.json; treat as on.
     var useTouchID: Bool?
+    var allowlistVersion: Int?
 
     var isTouchIDEnabled: Bool { useTouchID ?? true }
+
+    mutating func migrateAllowlist() {
+        guard allowlistVersion == nil else { return }
+        allowlist = AllowlistItem.mergingFactoryDefaults(into: allowlist)
+        allowlistVersion = 1
+    }
 
     static let `default` = SettingsStore(
         allowlist: AllowlistItem.factoryDefaults,
         batteryThresholdPercent: 15,
         askBeforeQuitting: true,
         warnAboutHeat: true,
-        autoRevertOnCriticalHeat: true,
         sudoersInstalled: false,
         lastEnabledSleepDisabled: false,
         vibeSessionDirty: false,
-        useTouchID: true
+        useTouchID: true,
+        allowlistVersion: 1
     )
 
     var clampedBatteryThreshold: Int {
@@ -53,18 +58,14 @@ enum SettingsDisk {
         guard var decoded = try? JSONDecoder().decode(SettingsStore.self, from: data) else {
             return .default
         }
-        let merged = AllowlistItem.mergingFactoryDefaults(into: decoded.allowlist)
-        if merged != decoded.allowlist {
-            decoded.allowlist = merged
-            save(decoded)
-        }
+        decoded.migrateAllowlist()
         return decoded
     }
 
-    static func save(_ store: SettingsStore) {
+    static func save(_ store: SettingsStore) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? encoder.encode(store) else { return }
-        try? data.write(to: fileURL, options: [.atomic])
+        let data = try encoder.encode(store)
+        try data.write(to: fileURL, options: [.atomic])
     }
 }

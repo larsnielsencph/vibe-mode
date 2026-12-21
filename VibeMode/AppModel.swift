@@ -3,14 +3,43 @@ import Combine
 import Foundation
 import SwiftUI
 
+struct VibeEntryRefusal {
+    var title: String
+    var status: String
+    var detail: String
+
+    static func check(percent: Int?, onAC: Bool, heat: ProcessInfo.ThermalState, floor: Int) -> Self? {
+        if heat == .critical {
+            return Self(title: "Stayed in Normal", status: "critical heat",
+                        detail: "No apps were closed. Let your Mac cool down before trying again.")
+        }
+        if !onAC, let percent, percent <= floor {
+            return Self(title: "Stayed in Normal", status: "battery at or below \(floor)%",
+                        detail: "Battery is at \(percent)%. No apps were closed. Connect power and try again.")
+        }
+        return nil
+    }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
-    static let shared = AppModel()
+    static let shared = AppModel(settings: SettingsDisk.load(), keepAwake: KeepAwake(),
+                                 save: SettingsDisk.save, notify: AppNotifications.send)
 
     @Published var settings: SettingsStore {
-        didSet { SettingsDisk.save(settings) }
+        didSet {
+            do {
+                try save(settings)
+            } catch {
+                lastError = "Could not save preferences. " + error.localizedDescription
+            }
+            if isVibeMode && settings.clampedBatteryThreshold != oldValue.clampedBatteryThreshold {
+                safety.updateThreshold(settings.clampedBatteryThreshold)
+            }
+        }
     }
     @Published var isVibeMode = false
+    @Published private(set) var recoveryPending = false
     @Published var isBusy = false
     @Published var statusLine = "Normal · stock macOS sleep"
     @Published var keepAliveDetail = ""
@@ -20,24 +49,27 @@ final class AppModel: ObservableObject {
     @Published var launchAtLogin = false
 
     let safety = SafetyMonitor()
-    private let keepAwake = KeepAwake()
+    private let keepAwake: KeepAwake
+    private let save: (SettingsStore) throws -> Void
+    private let notify: (String, String) -> Void
+    private var refreshTask: Task<Void, Never>?
     private var refreshTimer: Timer?
     private var reassertTimer: Timer?
     private var cancellables = Set<AnyCancellable>()
 
-    private init() {
-        settings = SettingsDisk.load()
-        launchAtLogin = LoginItem.isEnabled()
+    init(settings: SettingsStore, keepAwake: KeepAwake,
+         save: @escaping (SettingsStore) throws -> Void, notify: @escaping (String, String) -> Void) {
+        self.settings = settings
+        self.keepAwake = keepAwake
+        self.save = save
+        self.notify = notify
         safety.objectWillChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 self?.objectWillChange.send()
             }
             .store(in: &cancellables)
-        refreshStatus()
     }
-
-    var menuIconIsVibe: Bool { isVibeMode }
 
     var batteryText: String {
         if let pct = safety.batteryPercent {
@@ -58,149 +90,195 @@ final class AppModel: ObservableObject {
 
     // MARK: - Lifecycle
 
-    func handleLaunchSafety() async {
+    func handleLaunchSafety() {
         AppNotifications.requestPermission()
-        safety.poll()
-
-        let leftoverVibe = settings.vibeSessionDirty
-        let flag = PowerSnapshot.sleepDisabledFlag()
-        if leftoverVibe || (settings.lastEnabledSleepDisabled && flag == true) {
-            keepAwake.emergencyExit()
-            if flag == true || leftoverVibe {
-                do {
-                    try Privilege.setSleepDisabled(false)
-                } catch {
-                    Privilege.emergencyDisableSleepFlagIfPossible()
-                }
-            }
-            settings.vibeSessionDirty = false
-            settings.lastEnabledSleepDisabled = false
-            isVibeMode = false
-            statusLine = "Normal · restored after last session"
-            AppNotifications.send(
-                title: "VibeMode restored Normal",
-                body: "Sleep was turned back on so a previous Vibe session cannot leave this Mac stuck awake."
-            )
-        }
+        recoverInterruptedSession()
         refreshStatus()
     }
 
-    func emergencyRestoreToNormal() {
-        keepAwake.emergencyExit()
-        if isVibeMode || settings.vibeSessionDirty {
-            Privilege.emergencyDisableSleepFlagIfPossible()
+    func recoverInterruptedSession() {
+        if keepAwake.hasInterruptedSession || settings.vibeSessionDirty || settings.lastEnabledSleepDisabled {
+            restore(reason: "Recovered after an interrupted session.")
         }
-        var next = settings
-        next.vibeSessionDirty = false
-        next.lastEnabledSleepDisabled = false
-        settings = next
+    }
+
+    func prepareToQuit() -> Bool {
+        guard !isBusy else { return false }
+        if !isVibeMode && !recoveryPending { return true }
+        return restore(reason: nil)
+    }
+
+    @discardableResult
+    private func restore(reason: String?) -> Bool {
+        stopVibeTimers()
         isVibeMode = false
+        keepAliveDetail = ""
+        let legacy = settings.vibeSessionDirty || settings.lastEnabledSleepDisabled
+        do {
+            try keepAwake.restore(legacyDirty: legacy)
+        } catch {
+            recoveryPending = true
+            statusLine = "Sleep restoration unconfirmed"
+            lastError = legacy
+                ? "Version 1.0 did not record ownership. Check SleepDisabled in Power before retrying."
+                : error.localizedDescription
+            notify(statusLine, lastError ?? "Retry in VibeMode.")
+            return false
+        }
+        recoveryPending = false
+        lastError = nil
+        if legacy {
+            var next = settings
+            next.vibeSessionDirty = false
+            next.lastEnabledSleepDisabled = false
+            settings = next
+        }
+        statusLine = "Normal · session ended"
+        if let reason { notify("VibeMode is Normal", reason) }
+        return true
     }
 
     // MARK: - Mode switch
 
     func selectNormal() {
         guard !isBusy else { return }
-        Task { await disableVibe(reason: "You switched back to Normal.", requireAuth: true) }
+        if recoveryPending {
+            restore(reason: "Sleep settings verified.")
+            return
+        }
+        guard isVibeMode else { return }
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            let allowed = await Biometrics.confirmSwitch(
+                enabled: settings.isTouchIDEnabled && Privilege.installed,
+                reason: "Switch VibeMode to Normal"
+            )
+            guard isVibeMode else { return } // Safety may have intervened during authentication.
+            if allowed {
+                restore(reason: "You switched back to Normal.")
+            } else {
+                lastError = "Authentication cancelled."
+            }
+        }
     }
 
     func selectVibe() {
-        guard !isBusy, !isVibeMode else { return }
-        Task { await enableVibe() }
+        guard !isBusy, !isVibeMode, !recoveryPending else { return }
+        isBusy = true
+        Task {
+            defer { isBusy = false }
+            await enableVibe()
+        }
     }
 
-    func enableVibe() async {
+    private func enableVibe() async {
         lastError = nil
+        if let refusal = refusalToEnterVibe() {
+            presentRefusal(refusal)
+            return
+        }
         let network = NetworkReadiness.current()
-        if network.shouldWarnBeforeVibe {
-            if !ConfirmNetwork.run(network) {
-                statusLine = "Normal · \(network.menuLabel)"
-                lastError = "Join Wi-Fi/hotspot before closing the lid."
-                return
-            }
-        }
-        listeners = ListeningPorts.current()
-        let toQuit = AppQuitter.appsToQuit(allowlist: settings.allowlist, listeners: listeners)
+        if network.shouldWarnBeforeVibe && !ConfirmNetwork.run(network) { return }
 
-        if settings.askBeforeQuitting {
-            let (proceed, dontAsk) = ConfirmQuit.run(appNames: toQuit.map(\.name))
-            if dontAsk {
-                settings.askBeforeQuitting = false
-            }
-            if !proceed {
-                statusLine = "Normal · cancelled"
-                return
-            }
+        let first = await ListeningPorts.current()
+        let proposed = first.map { AppQuitter.appsToQuit(allowlist: settings.allowlist, listeners: $0) } ?? []
+        var remember = false
+        if settings.askBeforeQuitting, first != nil {
+            let choice = ConfirmQuit.run(appNames: proposed.map(\.name))
+            guard choice.proceed else { return }
+            remember = choice.dontAskAgain
         }
-
-        if !Privilege.sudoersPresent() {
-            statusLine = "Normal · one password to enable \(Biometrics.methodName)"
-        } else {
-            let allowed = await Biometrics.confirmSwitch(
-                enabled: settings.isTouchIDEnabled,
-                reason: "Switch VibeMode to Vibe"
-            )
-            if !allowed {
-                statusLine = "Normal · \(Biometrics.methodName) cancelled"
-                lastError = "\(Biometrics.methodName) was cancelled."
-                return
-            }
-        }
-
-        isBusy = true
-        defer { isBusy = false }
 
         do {
-            settings.vibeSessionDirty = true
-            let status = try keepAwake.enterVibe(allowAdminPrompt: true)
-            settings.sudoersInstalled = Privilege.sudoersPresent()
-            settings.lastEnabledSleepDisabled = status.usingAdminSleepDisabled
+            let useHelper: Bool
+            if Privilege.installed {
+                guard await Biometrics.confirmSwitch(
+                    enabled: settings.isTouchIDEnabled, reason: "Switch VibeMode to Vibe"
+                ) else {
+                    lastError = "Authentication cancelled."
+                    return
+                }
+                useHelper = true
+            } else {
+                guard let choice = try await choosePowerMode() else { return }
+                useHelper = choice
+            }
+
+            // Refresh after all prompts. No further suspension before starting the monitor.
+            let latest = await ListeningPorts.current()
+            if let refusal = refusalToEnterVibe() {
+                presentRefusal(refusal)
+                return
+            }
+            let mode = try keepAwake.enterVibe(useHelper: useHelper)
+            keepAliveDetail = mode.rawValue
             isVibeMode = true
-            keepAliveDetail = status.message
-            _ = AppQuitter.quitGracefully(toQuit)
             beginVibeTimers()
+            if let refusal = refusalToEnterVibe() {
+                if restore(reason: nil) { presentRefusal(refusal) }
+                return
+            }
+            if first != nil, let latest {
+                let current = AppQuitter.appsToQuit(allowlist: settings.allowlist, listeners: latest)
+                let targets = AppQuitter.stillApproved(proposed, current: current)
+                _ = AppQuitter.quitGracefully(targets)
+                if remember { settings.askBeforeQuitting = false }
+            } else {
+                lastError = "Could not verify local ports. All apps were left open."
+            }
             refreshStatus()
             if settings.warnAboutHeat {
-                AppNotifications.send(
-                    title: "Vibe mode is on",
-                    body: "The Mac will keep running with the lid closed. A closed bag traps heat — auto-revert is set at \(settings.clampedBatteryThreshold)% battery."
-                )
-            }
-            if !status.usingAdminSleepDisabled {
-                lastError = "Closed-lid keep-awake is using the no-sudo IOKit override. Grant admin in Settings for the more reliable SleepDisabled flag (recommended in a bag / on hotspot)."
+                AppNotifications.send(title: "Vibe mode is on", body:
+                    "Keep your Mac well ventilated. Battery limit: \(settings.clampedBatteryThreshold)%.")
             }
         } catch {
-            settings.vibeSessionDirty = false
-            keepAwake.emergencyExit()
-            isVibeMode = false
-            lastError = error.localizedDescription
-            statusLine = "Normal · could not enter Vibe"
+            if restore(reason: nil) { lastError = error.localizedDescription }
         }
     }
 
-    func disableVibe(reason: String, requireAuth: Bool = false) async {
-        if requireAuth, Privilege.sudoersPresent() {
-            let allowed = await Biometrics.confirmSwitch(
-                enabled: settings.isTouchIDEnabled,
-                reason: "Switch VibeMode to Normal"
-            )
-            if !allowed {
-                lastError = "\(Biometrics.methodName) was cancelled."
-                return
-            }
+    private func choosePowerMode() async throws -> Bool? {
+        let prompt = NSAlert()
+        prompt.messageText = "Choose how to keep your Mac awake"
+        prompt.informativeText = """
+        Install or replace the helper to let this account switch sleep without a password. Any process in this account can request the two changes. A startup job restores interrupted sessions. Touch ID protects switches inside VibeMode only.
+
+        Temporary mode uses a less reliable lid override without changing administrator permissions.
+        """
+        prompt.addButton(withTitle: "Install helper…")
+        prompt.addButton(withTitle: "Temporary only")
+        prompt.addButton(withTitle: "Cancel")
+        switch prompt.runModal() {
+        case .alertFirstButtonReturn:
+            try await Task.detached { try Privilege.installPasswordlessHelper() }.value
+            settings.sudoersInstalled = Privilege.installed
+            return true
+        case .alertSecondButtonReturn: return false
+        default: return nil
         }
-        isBusy = true
-        defer { isBusy = false }
-        stopVibeTimers()
-        keepAwake.exitVibe()
-        settings.vibeSessionDirty = false
-        settings.lastEnabledSleepDisabled = false
-        isVibeMode = false
-        keepAliveDetail = ""
-        lastError = nil
-        refreshStatus()
-        statusLine = "Normal · stock macOS sleep"
-        AppNotifications.send(title: "VibeMode is Normal", body: reason)
+    }
+
+    private func refusalToEnterVibe() -> VibeEntryRefusal? {
+        safety.poll()
+        return VibeEntryRefusal.check(
+            percent: safety.batteryPercent, onAC: safety.isOnAC, heat: safety.thermalState,
+            floor: settings.clampedBatteryThreshold
+        )
+    }
+
+    private func presentRefusal(_ refusal: VibeEntryRefusal) {
+        statusLine = "Normal · \(refusal.status)"
+        lastError = refusal.detail
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = refusal.title
+        alert.informativeText = refusal.detail
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Open Settings")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        }
     }
 
     // MARK: - Settings actions
@@ -215,26 +293,24 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func installPasswordlessHelper() {
+    func configureHelper(install: Bool) {
+        guard !isBusy, !isVibeMode, !recoveryPending else { return }
         isBusy = true
-        defer { isBusy = false }
-        do {
-            try Privilege.installPasswordlessHelper()
-            settings.sudoersInstalled = Privilege.sudoersPresent()
-            keepAliveDetail = "Password-free pmset + boot safety net installed."
-        } catch {
-            lastError = error.localizedDescription
-        }
-    }
-
-    func removePasswordlessHelper() {
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            try Privilege.removePasswordlessHelper()
-            settings.sudoersInstalled = false
-        } catch {
-            lastError = error.localizedDescription
+        Task {
+            defer { isBusy = false }
+            lastError = nil
+            do {
+                try await Task.detached {
+                    if install {
+                        try Privilege.installPasswordlessHelper()
+                    } else {
+                        try Privilege.removePasswordlessHelper()
+                    }
+                }.value
+            } catch {
+                lastError = error.localizedDescription
+            }
+            settings.sudoersInstalled = Privilege.installed
         }
     }
 
@@ -270,12 +346,24 @@ final class AppModel: ObservableObject {
     }
 
     func refreshStatus() {
-        listeners = ListeningPorts.current()
-        keptApps = AppQuitter.appsKept(allowlist: settings.allowlist, listeners: listeners)
         safety.poll()
-        settings.sudoersInstalled = Privilege.sudoersPresent()
+        if settings.sudoersInstalled != Privilege.installed {
+            settings.sudoersInstalled = Privilege.installed
+        }
         launchAtLogin = LoginItem.isEnabled()
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            let scan = await ListeningPorts.current()
+            guard let self, !Task.isCancelled else { return }
+            listeners = scan ?? []
+            keptApps = AppQuitter.appsKept(allowlist: settings.allowlist, listeners: listeners)
+            updateStatusLine()
+        }
+        updateStatusLine()
+    }
 
+    private func updateStatusLine() {
+        guard !recoveryPending else { return }
         let kept = keptSummary()
         let network = NetworkReadiness.current().menuLabel
         if isVibeMode {
@@ -309,21 +397,14 @@ final class AppModel: ObservableObject {
             thresholdPercent: settings.clampedBatteryThreshold,
             onBatteryBelow: { [weak self] percent in
                 Task { @MainActor in
-                    await self?.disableVibe(reason: "Battery dropped to \(percent)%. Restored Normal so the Mac can sleep.")
+                    guard let self, self.isVibeMode else { return }
+                    self.restore(reason: "Battery dropped to \(percent)%.")
                 }
             },
             onCriticalHeat: { [weak self] in
                 Task { @MainActor in
-                    guard let self else { return }
-                    if self.settings.warnAboutHeat {
-                        AppNotifications.send(
-                            title: "VibeMode heat warning",
-                            body: "macOS reports critical thermal pressure. The lid is closed and airflow is limited."
-                        )
-                    }
-                    if self.settings.autoRevertOnCriticalHeat {
-                        await self.disableVibe(reason: "Critical heat — restored Normal so the Mac can sleep.")
-                    }
+                    guard let self, self.isVibeMode else { return }
+                    self.restore(reason: "macOS reported critical thermal pressure.")
                 }
             }
         )
@@ -331,12 +412,15 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.refreshStatus() }
         }
         reassertTimer = Timer.scheduledTimer(withTimeInterval: 25, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.keepAwake.reassert() }
+            Task { @MainActor in
+                guard let self, self.isVibeMode, !self.keepAwake.reassert() else { return }
+                self.restore(reason: "VibeMode lost its keep-awake hold.")
+            }
         }
         if settings.warnAboutHeat, safety.thermalState == .serious || safety.thermalState == .critical {
             AppNotifications.send(
                 title: "VibeMode heat warning",
-                body: "This Mac is already warm. A closed lid in a bag will trap more heat."
+                body: "This Mac is already warm. Ensure good ventilation."
             )
         }
     }

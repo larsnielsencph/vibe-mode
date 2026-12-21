@@ -28,26 +28,21 @@ struct SettingsView: View {
                     get: { model.launchAtLogin },
                     set: { model.toggleLaunchAtLogin($0) }
                 ))
-                Text("Recommended. After a reboot the app restores Normal so SleepDisabled cannot stick.")
+                Text("Check for interrupted sessions when you log in.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Toggle("Use \(Biometrics.methodName) to switch modes", isOn: Binding(
                     get: { model.settings.isTouchIDEnabled },
                     set: { model.settings.useTouchID = $0 }
                 ))
-                .disabled(!Biometrics.isAvailable)
-                Text(Biometrics.isAvailable
-                     ? Privilege.sudoersPresent()
-                        ? "Mode switches use \(Biometrics.methodName) only. Battery and heat auto-revert skip this."
-                        : "The first switch asks for your Mac password once to install a tiny helper. After that, only \(Biometrics.methodName) — not both."
-                     : "No fingerprint is enrolled on this Mac. Add one in System Settings → Touch ID, or keep using the password dialog.")
+                Text("With the helper installed, authenticate manual switches in VibeMode. If Touch ID is unavailable, use your Mac login. Automatic stops skip authentication.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section("Safety") {
                 HStack {
-                    Text("Revert to Normal below")
+                    Text("Revert at or below")
                     Spacer()
                     Text("\(Int(draftThreshold))%")
                         .monospacedDigit()
@@ -58,7 +53,7 @@ struct SettingsView: View {
                     }
                 }
                 Toggle("Warn about heat when entering Vibe", isOn: boolBinding(\.warnAboutHeat))
-                Toggle("Auto-revert on critical thermal pressure", isOn: boolBinding(\.autoRevertOnCriticalHeat))
+                Text("Critical thermal pressure always ends Vibe.")
                 Toggle("Ask before quitting apps", isOn: boolBinding(\.askBeforeQuitting))
             }
 
@@ -67,7 +62,7 @@ struct SettingsView: View {
                 LabeledContent("Network", value: NetworkReadiness.current().menuLabel)
                 LabeledContent("Power", value: model.safety.isOnAC ? "Power adapter" : "Battery")
                 LabeledContent("Heat", value: model.thermalText)
-                LabeledContent("Mode", value: model.isVibeMode ? "Vibe" : "Normal")
+                LabeledContent("Mode", value: model.recoveryPending ? "Check sleep" : model.isVibeMode ? "Vibe" : "Normal")
             }
         }
         .formStyle(.grouped)
@@ -123,29 +118,31 @@ struct SettingsView: View {
     private var powerTab: some View {
         Form {
             Section("Closed-lid keep-awake") {
-                Text("Vibe mode uses `pmset -a disablesleep 1` (needs admin) plus an unprivileged IOKit lid override and an idle-sleep assertion. Switching to Normal restores the original SleepDisabled value and releases those holds.")
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-
+                Text("Temporary mode relies on an undocumented lid override. The optional helper verifies the system sleep setting and records when VibeMode changed it.")
                 LabeledContent("SleepDisabled now", value: flagText)
-                LabeledContent("Password-free sudoers", value: model.settings.sudoersInstalled ? "Installed" : "Not installed")
-                LabeledContent("Boot safety net", value: Privilege.safetynetPresent() ? "Installed" : "Not installed")
-
-                Button("Install password-free toggle + boot safety net…") {
-                    model.installPasswordlessHelper()
+                LabeledContent("Helper files", value: model.settings.sudoersInstalled ? "Present" :
+                    Privilege.sudoersPresent() ? "Legacy or incomplete" : "Not installed")
+                LabeledContent("Boot job file", value: Privilege.safetynetPresent() ? "Present" : "Not installed")
+                Button("Install or replace helper…") {
+                    model.configureHelper(install: true)
                 }
-                Text("Writes a visudo-checked rule that only allows `pmset -a disablesleep 0` and `… 1`, and a LaunchDaemon that clears the flag at boot. One admin password — after that, mode switches use \(Biometrics.methodName) instead of typing your code.")
+                .disabled(model.isBusy || model.isVibeMode || model.recoveryPending)
+                Text("Grants this account password-free access to the two power actions, including from other processes. Replaces previous rules and installs a recovery job for the next boot.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 Button("Remove helper", role: .destructive) {
-                    model.removePasswordlessHelper()
+                    model.configureHelper(install: false)
                 }
-                .disabled(!model.settings.sudoersInstalled && !Privilege.safetynetPresent())
+                .disabled(model.isBusy || model.isVibeMode || model.recoveryPending || (!Privilege.sudoersPresent() && !Privilege.safetynetPresent()))
+            }
+
+            if let error = model.lastError {
+                Text(error).foregroundStyle(.orange)
             }
 
             Section("If something goes wrong") {
-                Text("In Terminal, this always restores stock lid sleep:")
+                Text("Manual reset only if you want to enable sleep system-wide. Then retry in VibeMode.")
                     .font(.callout)
                 Text("sudo pmset -a disablesleep 0")
                     .font(.system(.body, design: .monospaced))
@@ -160,7 +157,7 @@ struct SettingsView: View {
         switch PowerSnapshot.sleepDisabledFlag() {
         case true: return "1 (sleep disabled)"
         case false: return "0 (sleep allowed)"
-        case nil: return "not set (stock)"
+        case nil: return "unknown"
         }
     }
 
